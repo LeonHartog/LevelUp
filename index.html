@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080f20">
+<title>LevelUp - Fitness RPG</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #080f20;
+  color: #eaf4ff;
+  font-family: Arial, sans-serif;
+}
+
+main {
+  max-width: 520px;
+  margin: auto;
+  padding: 20px 16px 100px;
+}
+
+h1 {
+  font-size: 28px;
+}
+
+h2 {
+  font-size: 20px;
+}
+
+p {
+  color: #a5b8cf;
+  line-height: 1.5;
+}
+
+.subtitle {
+  color: #46d8ff;
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.card {
+  background: #121e33;
+  border: 1px solid #263e5b;
+  border-radius: 18px;
+  padding: 18px;
+  margin: 15px 0;
+}
+
+label {
+  display: block;
+  margin: 14px 0;
+}
+
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  margin-top: 6px;
+  background: #0a1526;
+  color: white;
+  border: 1px solid #47607a;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  margin-right: 12px;
+  accent-color: #35cfff;
+  transform: scale(1.3);
+}
+
+button {
+  background: linear-gradient(110deg, #176cf1, #09b9d8);
+  border: none;
+  border-radius: 12px;
+  color: white;
+  padding: 13px 16px;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #70e6ff;
+}
+
+.full {
+  width: 100%;
+}
+
+.secondary {
+  background: #233752;
+}
+
+nav {
+  position: sticky;
+  bottom: 0;
+  max-width: 520px;
+  margin: auto;
+  display: flex;
+  background: #0b1728;
+  border-top: 1px solid #35506b;
+  padding: 8px 3px;
+}
+
+nav button {
+  flex: 1;
+  padding: 10px 3px;
+  background: transparent;
+  font-size: 11px;
+}
+
+nav button.active {
+  background: #194775;
+}
+
+.bar {
+  height: 14px;
+  background: #253b56;
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  background: linear-gradient(90deg, #25d9e9, #4b7dff);
+  transition: width 0.3s;
+}
+
+.stat {
+  padding: 12px 0;
+  border-bottom: 1px solid #263e5b;
+}
+
+.stat:last-child {
+  border-bottom: none;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quest {
+  display: block;
+  padding: 12px 0;
+  border-bottom: 1px solid #29405a;
+}
+
+.rank {
+  color: #64e6ff;
+  font-weight: bold;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.success {
+  color: #83f5bc;
+}
+
+.hidden {
+  display: none;
+}
+</style>
+</head>
+
+<body>
+
+<main id="app"></main>
+<nav id="navigation" class="hidden"></nav>
+
+<script>
+"use strict";
+
+// ==================================
+// LEVELUP - LOKALE OPSLAG
+// ==================================
+
+const STORAGE_KEY = "levelup-v1";
+
+function emptyState() {
+  return {
+    profile: null,
+    workouts: [],
+    completed: {},
+    weightLog: []
+  };
+}
+
+let state;
+
+try {
+  state = JSON.parse(localStorage.getItem(STORAGE_KEY));
+} catch (error) {
+  state = null;
+}
+
+if (!state || typeof state !== "object") {
+  state = emptyState();
+}
+
+state.workouts ||= [];
+state.completed ||= {};
+state.weightLog ||= [];
+
+let currentPage = "home";
+let notification = "";
+
+function save() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(state)
+    );
+    return true;
+  } catch (error) {
+    alert("Opslaan is niet gelukt. Controleer je browseropslag.");
+    return false;
+  }
+}
+
+function today() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    character => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[character]
+  );
+}
+
+function numberBetween(value, min, max) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return min;
+  }
+
+  return Math.max(min, Math.min(max, number));
+}
+
+function card(title, content) {
+  return `
+    <section class="card">
+      <h2>${title}</h2>
+      ${content}
+    </section>
+  `;
+}
+
+// ==================================
+// XP EN LEVELS
+// ==================================
+
+function totalXP() {
+  const workoutXP = state.workouts.reduce(
+    (sum, workout) => sum + workout.xp,
+    0
+  );
+
+  const questXP = Object.values(state.completed).reduce(
+    (sum, quests) => sum + quests.length * 30,
+    0
+  );
+
+  return workoutXP + questXP;
+}
+
+function playerLevel() {
+  return Math.floor(totalXP() / 500) + 1;
+}
+
+function playerRank() {
+  const level = playerLevel();
+
+  if (level < 5) return "Novice";
+  if (level < 10) return "Apprentice";
+  if (level < 20) return "Adventurer";
+  if (level < 35) return "Veteran";
+
+  return "Elite";
+}
+
+// ==================================
+// PERSOONLIJKE QUESTS
+// ==================================
+
+function generateQuests() {
+  const profile = state.profile;
+
+  let steps = 7000;
+
+  if (profile.activity === "Laag") {
+    steps = 4000;
+  }
+
+  if (profile.activity === "Hoog") {
+    steps = 10000;
+  }
+
+  return [
+    {
+      id: "steps",
+      text: `${steps} stappen`,
+      xp: 30
+    },
+    {
+      id: "pushups",
+      text:
+        `${Math.max(3, Math.round(profile.pushups * 0.6))} ` +
+        "push-ups (eventueel op knieën)",
+      xp: 30
+    },
+    {
+      id: "squats",
+      text:
+        `${Math.max(5, Math.round(profile.squats * 0.5))} squats`,
+      xp: 30
+    },
+    {
+      id: "recovery",
+      text: "10 minuten ontspannen of mobiliteit",
+      xp: 30
+    }
+  ];
+}
+
+// ==================================
+// NAVIGATIE
+// ==================================
+
+const app = document.getElementById("app");
+const navigation = document.getElementById("navigation");
+
+function showPage(page) {
+  currentPage = page;
+  notification = "";
+  render();
+}
+
+function renderNavigation() {
+  const pages = [
+    ["home", "🏠", "Home"],
+    ["training", "🏋️", "Training"],
+    ["progress", "📈", "Groei"],
+    ["coach", "✨", "Coach"],
+    ["profile", "👤", "Profiel"]
+  ];
+
+  navigation.classList.remove("hidden");
+
+  navigation.innerHTML = pages.map(page => `
+    <button
+      type="button"
+      data-page="${page[0]}"
+      class="${currentPage === page[0] ? "active" : ""}"
+    >
+      ${page[1]}<br>${page[2]}
+    </button>
+  `).join("");
+
+  navigation.querySelectorAll("button").forEach(button => {
+    button.addEventListener("click", () => {
+      showPage(button.dataset.page);
+    });
+  });
+}
+
+function render() {
+  if (!state.profile) {
+    navigation.classList.add("hidden");
+    renderAssessment();
+    return;
+  }
+
+  renderNavigation();
+
+  switch (currentPage) {
+    case "training":
+      renderTraining();
+      break;
+
+    case "progress":
+      renderProgress();
+      break;
+
+    case "coach":
+      renderCoach();
+      break;
+
+    case "profile":
+      renderProfile();
+      break;
+
+    default:
+      renderHome();
+  }
+}
+
+// ==================================
+// NULMETING
+// ==================================
+
+function renderAssessment() {
+  app.innerHTML = `
+    <div class="subtitle">SYSTEM INITIALIZATION</div>
+
+    <h1>Welkom bij LevelUp ⚡</h1>
+
+    <p>
+      Ontdek jouw startniveau en begin je persoonlijke
+      fitnessavontuur.
+    </p>
+
+    <form id="assessmentForm">
+
+      ${card("01 / Basisprofiel", `
+        <label>
+          Naam
+          <input
+            name="name"
+            required
+            maxlength="40"
+            placeholder="Je voornaam"
+          >
+        </label>
+
+        <label>
+          Leeftijd
+          <input
+            name="age"
+            type="number"
+            min="13"
+            max="100"
+            value="32"
+            required
+          >
+        </label>
+
+        <label>
+          Lengte (cm)
+          <input
+            name="height"
+            type="number"
+            min="100"
+            max="230"
+            value="175"
+            required
+          >
+        </label>
+
+        <label>
+          Gewicht (kg)
+          <input
+            name="weight"
+            type="number"
+            min="25"
+            max="350"
+            step="0.1"
+            value="75"
+            required
+          >
+        </label>
+
+        <label>
+          Activiteitsniveau
+          <select name="activity">
+            <option>Laag</option>
+            <option selected>Gemiddeld</option>
+            <option>Hoog</option>
+          </select>
+        </label>
+      `)}
+
+      ${card("02 / Bodyweight Test", `
+        <p class="small">
+          Doe alleen wat veilig en comfortabel lukt.
+          Je kunt ook 0 invullen.
+        </p>
+
+        <label>
+          Push-ups achter elkaar
+          <input
+            name="pushups"
+            type="number"
+            min="0"
+            max="200"
+            value="5"
+            required
+          >
+        </label>
+
+        <label>
+          Squats in 2 minuten
+          <input
+            name="squats"
+            type="number"
+            min="0"
+            max="200"
+            value="20"
+            required
+          >
+        </label>
+
+        <label>
+          Plank (seconden)
+          <input
+            name="plank"
+            type="number"
+            min="0"
+            max="600"
+            value="30"
+            required
+          >
+        </label>
+      `)}
+
+      ${card("03 / Conditie & herstel", `
+        <label>
+          Conditieactiviteit
+          <select name="cardio">
+            <option>Wandelen</option>
+            <option>Hardlopen</option>
+            <option>Fietsen</option>
+            <option>Geen test gedaan</option>
+          </select>
+        </label>
+
+        <label>
+          Hoe beoordeel je jouw conditie? (1-10)
+          <input
+            name="fitness"
+            type="number"
+            min="1"
+            max="10"
+            value="5"
+            required
+          >
+        </label>
+
+        <label>
+          Gemiddelde slaap (uren)
+          <input
+            name="sleep"
+            type="number"
+            min="0"
+            max="16"
+            step="0.5"
+            value="7"
+            required
+          >
+        </label>
+      `)}
+
+      <button class="full" type="submit">
+        START MIJN AVONTUUR →
+      </button>
+
+    </form>
+  `;
+
+  document.getElementById("assessmentForm")
+    .addEventListener("submit", event => {
+      event.preventDefault();
+
+      const form = new FormData(event.target);
+
+      const profile = {
+        name: String(form.get("name")).trim(),
+        age: numberBetween(form.get("age"), 13, 100),
+        height: numberBetween(form.get("height"), 100, 230),
+        weight: numberBetween(form.get("weight"), 25, 350),
+        activity: String(form.get("activity")),
+        pushups: numberBetween(form.get("pushups"), 0, 200),
+        squats: numberBetween(form.get("squats"), 0, 200),
+        plank: numberBetween(form.get("plank"), 0, 600),
+        cardio: String(form.get("cardio")),
+        fitness: numberBetween(form.get("fitness"), 1, 10),
+        sleep: numberBetween(form.get("sleep"), 0, 16)
+      };
+
+      if (!profile.name) {
+        alert("Vul je naam in.");
+        return;
+      }
+
+      state.profile = profile;
+
+      state.weightLog.push({
+        date: today(),
+        weight: profile.weight
+      });
+
+      save();
+      showPage("home");
+    });
+}
+
+// ==================================
+// DASHBOARD
+// ==================================
+
+function renderHome() {
+  const profile = state.profile;
+  const currentXP = totalXP() % 500;
+  const completed = state.completed[today()] || [];
+
+  const questHTML = generateQuests().map(quest => `
+    <label class="quest">
+      <input
+        type="checkbox"
+        data-quest="${quest.id}"
+        ${completed.includes(quest.id) ? "checked" : ""}
+      >
+      ${escapeHTML(quest.text)}
+      <span class="rank">+${quest.xp} XP</span>
+    </label>
+  `).join("");
+
+  app.innerHTML = `
+    <div class="subtitle">PLAYER PROFILE</div>
+
+    <h1>Welkom, ${escapeHTML(profile.name)} ⚡</h1>
+
+    <p class="rank">
+      ${playerRank()} · Level ${playerLevel()}
+    </p>
+
+    ${card("Jouw voortgang", `
+      <div class="row">
+        <strong>${currentXP} / 500 XP</strong>
+        <span>${totalXP()} totaal</span>
+      </div>
+
+      <div class="bar" style="margin-top:12px">
+        <div
+          class="fill"
+          style="width:${currentXP / 5}%"
+        ></div>
+      </div>
+
+      <p class="small">
+        Nog ${500 - currentXP} XP tot je volgende level.
+      </p>
+    `)}
+
+    ${card("Jouw startwaarden", `
+      <div class="stat">
+        💪 Push-ups: <strong>${profile.pushups}</strong>
+      </div>
+
+      <div class="stat">
+        🦵 Squats: <strong>${profile.squats}</strong>
+      </div>
+
+      <div class="stat">
+        🧘 Plank: <strong>${profile.plank} sec</strong>
+      </div>
+
+      <div class="stat">
+        🏃 Conditie (zelfscore):
+        <strong>${profile.fitness}/10</strong>
+      </div>
+    `)}
+
+    ${card("Daily Quests ⚔️", `
+      <p class="small">
+        Jouw persoonlijke missies voor vandaag.
+      </p>
+
+      ${questHTML}
+    `)}
+
+    <button
+      class="full"
+      type="button"
+      id="startTraining"
+    >
+      + TRAINING REGISTREREN
+    </button>
+  `;
+
+  document.querySelectorAll("[data-quest]").forEach(input => {
+    input.addEventListener("change", () => {
+      const questId = input.dataset.quest;
+      let completedToday = state.completed[today()] || [];
+
+      if (input.checked) {
+        completedToday = [
+          ...new Set([...completedToday, questId])
+        ];
+      } else {
+        completedToday = completedToday.filter(
+          id => id !== questId
+        );
+      }
+
+      state.completed[today()] = completedToday;
+
+      save();
+      render();
+    });
+  });
+
+  document.getElementById("startTraining")
+    .addEventListener("click", () => {
+      showPage("training");
+    });
+}
+
+// ==================================
+// TRAININGSLOGBOEK
+// ==================================
+
+function calculateWorkoutXP(duration, intensity) {
+  let xp = 50;
+
+  if (duration >= 30) xp += 25;
+  if (duration >= 60) xp += 50;
+  if (intensity === "Zwaar") xp += 25;
+
+  return xp;
+}
+
+function renderTraining() {
+  const activities = [
+    "Wandelen",
+    "Hardlopen",
+    "Fietsen",
+    "Kracht",
+    "Calisthenics",
+    "Zwemmen",
+    "Mobiliteit",
+    "Overig"
+  ];
+
+  const history = [...state.workouts]
+    .reverse()
+    .map(workout => `
+      <div class="stat">
+        <strong>${escapeHTML(workout.type)}</strong>
+
+        <p class="small">
+          ${escapeHTML(workout.date)} ·
+          ${workout.duration} minuten ·
+          ${escapeHTML(workout.intensity)}
+        </p>
+
+        <span class="rank">+${workout.xp} XP</span>
+
+        ${
+          workout.notes
+            ? `<p class="small">${escapeHTML(workout.notes)}</p>`
+            : ""
+        }
+      </div>
+    `).join("");
+
+  app.innerHTML = `
+    <div class="subtitle">ACTIVITY LOG</div>
+
+    <h1>Trainingslogboek 🏋️</h1>
+
+    ${card("Nieuwe training", `
+      <form id="trainingForm">
+
+        <label>
+          Datum
+          <input
+            name="date"
+            type="date"
+            value="${today()}"
+            max="${today()}"
+            required
+          >
+        </label>
+
+        <label>
+          Activiteit
+          <select name="type">
+            ${activities.map(activity => `
+              <option>${activity}</option>
+            `).join("")}
+          </select>
+        </label>
+
+        <label>
+          Duur (minuten)
+          <input
+            name="duration"
+            type="number"
+            min="1"
+            max="600"
+            value="30"
+            required
+          >
+        </label>
+
+        <label>
+          Intensiteit
+          <select name="intensity">
+            <option>Licht</option>
+            <option selected>Gemiddeld</option>
+            <option>Zwaar</option>
+          </select>
+        </label>
+
+        <label>
+          Notities
+          <textarea
+            name="notes"
+            maxlength="400"
+            rows="3"
+            placeholder="Hoe ging je training?"
+          ></textarea>
+        </label>
+
+        <button class="full" type="submit">
+          TRAINING OPSLAAN
+        </button>
+
+      </form>
+
+      <p class="success" aria-live="polite">
+        ${escapeHTML(notification)}
+      </p>
+    `)}
+
+    ${card(
+      "Trainingsgeschiedenis",
+      history || "<p>Nog geen trainingen geregistreerd.</p>"
+    )}
+  `;
+
+  document.getElementById("trainingForm")
+    .addEventListener("submit", event => {
+      event.preventDefault();
+
+      const form = new FormData(event.target);
+
+      const duration = Number(form.get("duration"));
+      const intensity = String(form.get("intensity"));
+      const date = String(form.get("date"));
+
+      if (
+        !Number.isInteger(duration) ||
+        duration < 1 ||
+        duration > 600 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        date > today()
+      ) {
+        alert("Controleer de datum en trainingsduur.");
+        return;
+      }
+
+      const xp = calculateWorkoutXP(duration, intensity);
+
+      state.workouts.push({
+        date,
+        type: String(form.get("type")),
+        duration,
+        intensity,
+        notes: String(form.get("notes")).trim(),
+        xp
+      });
+
+      save();
+
+      notification = `Training opgeslagen! +${xp} XP`;
+
+      render();
+    });
+}
+
+// ==================================
+// PROGRESSIE EN ACHIEVEMENTS
+// ==================================
+
+function renderProgress() {
+  const workouts = state.workouts.length;
+
+  const activeDates = [
+    ...new Set([
+      ...state.workouts.map(workout => workout.date),
+      ...Object.keys(state.completed).filter(
+        date => state.completed[date].length > 0
+      )
+    ])
+  ];
+
+  const achievements = [
+    {
+      name: "Eerste training",
+      unlocked: workouts >= 1
+    },
+    {
+      name: "5 trainingen",
+      unlocked: workouts >= 5
+    },
+    {
+      name: "1000 XP",
+      unlocked: totalXP() >= 1000
+    },
+    {
+      name: "7 actieve dagen",
+      unlocked: activeDates.length >= 7
+    }
+  ];
+
+  const badges = achievements.map(achievement => `
+    <div class="stat">
+      ${achievement.unlocked ? "🏆" : "🔒"}
+      ${achievement.name}
+    </div>
+  `).join("");
+
+  const weights = state.weightLog
+    .slice(-5)
+    .reverse()
+    .map(entry => `
+      <div class="stat">
+        ${escapeHTML(entry.date)}:
+        ${entry.weight} kg
+      </div>
+    `).join("");
+
+  app.innerHTML = `
+    <div class="subtitle">YOUR JOURNEY</div>
+
+    <h1>Jouw progressie 📈</h1>
+
+    ${card("Statistieken", `
+      <div class="stat">
+        ⚡ Totale XP: <strong>${totalXP()}</strong>
+      </div>
+
+      <div class="stat">
+        🎮 Level: <strong>${playerLevel()}</strong>
+      </div>
+
+      <div class="stat">
+        🏋️ Trainingen: <strong>${workouts}</strong>
+      </div>
+
+      <div class="stat">
+        🏅 Rank: <strong>${playerRank()}</strong>
+      </div>
+    `)}
+
+    ${card("Achievements 🏆", badges)}
+
+    ${card("Gewicht registreren", `
+      <form id="weightForm">
+        <label>
+          Gewicht (kg)
+          <input
+            name="weight"
+            type="number"
+            min="25"
+            max="350"
+            step="0.1"
+            value="${state.profile.weight}"
+            required
+          >
+        </label>
+
+        <button type="submit">
+          GEWICHT OPSLAAN
+        </button>
+      </form>
+
+      <h3>Laatste metingen</h3>
+
+      ${weights}
+    `)}
+  `;
+
+  document.getElementById("weightForm")
+    .addEventListener("submit", event => {
+      event.preventDefault();
+
+      const form = new FormData(event.target);
+      const weight = Number(form.get("weight"));
+
+      if (
+        !Number.isFinite(weight) ||
+        weight < 25 ||
+        weight > 350
+      ) {
+        alert("Vul een geldig gewicht in.");
+        return;
+      }
+
+      state.profile.weight = weight;
+
+      state.weightLog.push({
+        date: today(),
+        weight
+      });
+
+      save();
+      render();
+    });
+}
+
+// ==================================
+// PERSOONLIJKE DIGITALE COACH
+// ==================================
+
+function generateCoachAdvice() {
+  const profile = state.profile;
+  const advice = [];
+
+  if (profile.pushups < 10) {
+    advice.push(
+      "Begin rustig met push-ups tegen een muur " +
+      "of op je knieën. Bouw geleidelijk op."
+    );
+  } else {
+    advice.push(
+      "Je hebt een mooie push-upbasis. " +
+      "Probeer je herhalingen langzaam uit te breiden."
+    );
+  }
+
+  if (profile.fitness <= 5) {
+    advice.push(
+      "Focus deze week op drie rustige wandelingen " +
+      "van 15 tot 25 minuten."
+    );
+  } else {
+    advice.push(
+      "Je conditie vormt een goede basis. " +
+      "Wissel inspanning af met herstel."
+    );
+  }
+
+  if (profile.sleep < 7) {
+    advice.push(
+      "Probeer een regelmatig slaapritme aan te houden. " +
+      "Herstel is belangrijk voor je progressie."
+    );
+  }
+
+  const recentWorkouts = state.workouts.filter(workout => {
+    const difference =
+      (new Date(today()) - new Date(workout.date)) /
+      86400000;
+
+    return difference >= 0 && difference < 7;
+  });
+
+  if (recentWorkouts.length === 0) {
+    advice.push(
+      "Je hebt deze week nog geen training geregistreerd. " +
+      "Begin bijvoorbeeld met 10 minuten bewegen."
+    );
+  } else {
+    advice.push(
+      `Je registreerde deze week ${recentWorkouts.length} ` +
+      "training(en). Goed bezig!"
+    );
+  }
+
+  return advice;
+}
+
+function renderCoach() {
+  const advice = generateCoachAdvice();
+
+  app.innerHTML = `
+    <div class="subtitle">PERSONAL COACH // BETA</div>
+
+    <h1>Jouw coach ✨</h1>
+
+    <p>
+      Persoonlijke adviezen op basis van je nulmeting
+      en trainingsgeschiedenis.
+    </p>
+
+    ${card(
+      "Jouw advies",
+      advice.map(text => `
+        <p>✦ ${escapeHTML(text)}</p>
+      `).join("")
+    )}
+
+    ${card(
+      "Missies voor vandaag ⚔️",
+      generateQuests().map(quest => `
+        <div class="stat">
+          ${escapeHTML(quest.text)}
+        </div>
+      `).join("")
+    )}
+
+    <p class="small">
+      Dit is een gratis coach op basis van vaste regels,
+      nog geen AI-chatbot. De adviezen zijn algemeen
+      en vervangen geen medische begeleiding.
+    </p>
+  `;
+}
+
+// ==================================
+// PROFIEL EN BACK-UP
+// ==================================
+
+function renderProfile() {
+  const profile = state.profile;
+
+  app.innerHTML = `
+    <div class="subtitle">PLAYER ACCOUNT</div>
+
+    <h1>Mijn profiel 👤</h1>
+
+    ${card("Persoonlijke gegevens", `
+      <div class="stat">
+        Naam: <strong>${escapeHTML(profile.name)}</strong>
+      </div>
+
+      <div class="stat">
+        Leeftijd: <strong>${profile.age}</strong>
+      </div>
+
+      <div class="stat">
+        Lengte: <strong>${profile.height} cm</strong>
+      </div>
+
+      <div class="stat">
+        Gewicht: <strong>${profile.weight} kg</strong>
+      </div>
+
+      <div class="stat">
+        Rank: <strong>${playerRank()}</strong>
+      </div>
+    `)}
+
+    ${card("Gegevens en privacy", `
+      <p class="small">
+                class="full"
+        type="button"
+        id="exportButton"
+      >
+        DOWNLOAD BACK-UP
+      </button>
+
+      <br><br>
+
+      <button
+        class="full secondary"
+        type="button"
+        id="resetButton"
+      >
+        OPNIEUW BEGINNEN
+      </button>
+    `)}
+
+    <p class="small">
+      LevelUp v1.0 · Gratis prototype
+    </p>
+  `;
+
+  document.getElementById("exportButton")
+    .addEventListener("click", () => {
+      const data = JSON.stringify(state, null, 2);
+
+      const blob = new Blob(
+        [data],
+        { type: "application/json" }
+      );
+
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = "levelup-backup.json";
+
+      link.click();
+
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 1000);
+    });
+
+  document.getElementById("resetButton")
+    .addEventListener("click", () => {
+      const confirmed = confirm(
+        "Weet je zeker dat je alle LevelUp-gegevens " +
+        "op dit apparaat wilt verwijderen?"
+      );
+
+      if (!confirmed) return;
+
+      localStorage.removeItem(STORAGE_KEY);
+
+      state = emptyState();
+      currentPage = "home";
+
+      render();
+    });
+}
+
+// ==================================
+// APP STARTEN
+// ==================================
+
+render();
+
+</script>
+
+</body>
+</html>
